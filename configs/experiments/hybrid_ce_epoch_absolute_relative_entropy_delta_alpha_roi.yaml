@@ -1,0 +1,18 @@
+name: hybrid_ce_epoch_absolute_relative_entropy_delta_alpha_roi
+features:
+  aggregation_unit: epoch
+  statistics: []
+  feature_families: [psd, complexity]
+  measures: [absolute_power, relative_power, spectral_entropy, delta_alpha_ratio]
+  bands: [delta, theta, alpha, beta, gamma, derived, broadband]
+  spatial_levels: [roi]
+  locations: []
+  condition_views: [CE]
+validation:
+  strategy: stratified
+  n_splits: 4
+  n_repeats: 5
+  inner_n_splits: null
+  primary_metric: null
+  random_seed: 42
+models: [dummy, logistic_elastic_net, lda, knn, random_forest, svm, xgboost]

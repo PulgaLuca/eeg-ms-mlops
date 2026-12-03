@@ -1,0 +1,19 @@
+name: robust_08_subject_mean_oe_relative_entropy_roi_nested
+features:
+  aggregation_unit: subject
+  statistics: [mean]
+  feature_families: [psd, complexity]
+  measures: [relative_power, spectral_entropy]
+  bands: [delta, theta, alpha, beta, gamma, broadband]
+  spatial_levels: [roi]
+  locations: []
+  condition_views: [OE]
+validation:
+  strategy: nested
+  n_splits: 4
+  n_repeats: 5
+  inner_n_splits: 3
+  primary_metric: balanced_accuracy
+  random_seed: 42
+models: [dummy, logistic_elastic_net, lda, knn, random_forest, svm, xgboost]
+

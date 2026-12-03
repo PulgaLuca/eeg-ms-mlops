@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Confronto esperimenti | Run Dashboard{% endblock %}
+{% block content %}
+<main>
+  <section class="compare-hero">
+    <div>
+      <p class="eyebrow">Run analysis</p>
+      <h1>Confronto esperimenti</h1>
+      <p class="lede">Confronta le configurazioni e le prestazioni a livello di soggetto. Le barre mostrano gli intervalli bootstrap disponibili; i risultati esplorativi non identificano da soli un modello clinicamente validato.</p>
+    </div>
+    <a class="button-link" href="{{ url_for('index') }}">Apri storico run <span>↗</span></a>
+  </section>
+
+  <section class="kpi-grid compare-kpis">
+    <article class="kpi"><span>Run archiviati</span><strong>{{ total_runs }}</strong><small>cartelle in artifacts/runs</small></article>
+    <article class="kpi accent"><span>Run completati</span><strong>{{ completed_runs }}</strong><small>con stato completato</small></article>
+    <article class="kpi warning"><span>Run con metriche</span><strong>{{ runs_with_metrics }}</strong><small>{{ failed_runs }} run falliti</small></article>
+  </section>
+
+  <section class="panel filter-panel">
+    <div class="section-head compact-head"><div><p class="eyebrow">Esplora</p><h2>Filtra le configurazioni</h2></div><span class="muted">{{ rows|length }} righe modello-metrica</span></div>
+    <form class="filter-grid" method="get" action="{{ url_for('comparison') }}">
+      <label>Metrica<select name="metric">{% for key, label in metric_options.items() %}<option value="{{ key }}" {{ 'selected' if metric == key else '' }}>{{ label }}</option>{% endfor %}</select></label>
+      <label>Modello<select name="model"><option value="">Tutti i modelli</option>{% for option in models %}<option value="{{ option }}" {{ 'selected' if selected_model == option else '' }}>{{ option }}</option>{% endfor %}</select></label>
+      {% for key, label in [('unit', 'Unità'), ('strategy', 'Validazione'), ('conditions', 'Condizione'), ('families', 'Famiglia'), ('measures', 'Misura'), ('spatial', 'Spazio'), ('statistics', 'Statistica')] %}
+      <label>{{ label }}<select name="{{ key }}"><option value="">Tutte</option>{% for option in options[key] %}<option value="{{ option }}" {{ 'selected' if selected_values[key] == option else '' }}>{{ option|replace('_', ' ') }}</option>{% endfor %}</select></label>
+      {% endfor %}
+      <div class="filter-actions"><button type="submit">Aggiorna confronto</button><a href="{{ url_for('comparison') }}">Azzera filtri</a></div>
+    </form>
+  </section>
+
+  {% if chart_rows %}
+  <section class="section-head"><div><p class="eyebrow">Performance tra run</p><h2>{{ metric_label }} · {{ selected_model if selected_model else 'tutti i modelli' }}</h2></div><span class="muted">Valori OOF per soggetto quando disponibili</span></section>
+  <section class="panel chart-panel">
+    <div class="chart-axis"><span>0.00</span><span>0.25</span><span>0.50</span><span>0.75</span><span>1.00</span></div>
+    {% if metric in ['balanced_accuracy', 'roc_auc'] %}<div class="reference-note">Linea tratteggiata: riferimento 0,50</div>{% elif metric == 'average_precision' %}<div class="reference-note">Per l'average precision, riferimento di prevalenza del dataset: circa 0,75</div>{% endif %}
+    <div class="plot-list">
+      {% for row in chart_rows %}
+      <div class="plot-row">
+        <div class="plot-label"><a href="{{ url_for('run_detail', run_id=row.run_id) }}">{{ row.run_id }}</a><small>{{ row.model }} · {{ row.unit }} · {{ row.spatial|join(' + ') if row.spatial else 'spazio n/d' }}</small></div>
+        <div class="plot-track">
+          <span class="plot-reference {{ 'visible' if metric in ['balanced_accuracy', 'roc_auc', 'average_precision'] else '' }}" style="left:{{ '75%' if metric == 'average_precision' else '50%' }}"></span>
+          <span class="plot-ci {{ 'no-ci' if row.ci_lower is none else '' }}" style="left:{{ '%.2f'|format(row.ci_left) }}%;width:{{ '%.2f'|format(row.ci_width) }}%"></span>
+          <span class="plot-dot" style="left:{{ '%.2f'|format(row.plot_left) }}%" title="{{ row.value|metric }}{% if row.ci_lower is not none %} · IC {{ row.ci_lower|metric }}–{{ row.ci_upper|metric }}{% endif %}"></span>
+        </div>
+        <strong class="plot-value">{{ row.value|metric }}</strong>
+      </div>
+      {% endfor %}
+    </div>
+    {% if rows|length > chart_rows|length %}<p class="muted chart-footnote">Grafico limitato ai primi {{ chart_rows|length }} risultati ordinati; la tabella include tutti i {{ rows|length }} risultati filtrati.</p>{% endif %}
+  </section>
+  {% else %}
+  <div class="empty"><h2>Nessun risultato corrispondente</h2><p>Modifica i filtri oppure completa un run con metriche disponibili.</p></div>
+  {% endif %}
+
+  <section class="section-head"><div><p class="eyebrow">Dettaglio comparativo</p><h2>Metriche e configurazioni</h2></div><span class="muted">Clicca un ID per aprire il run</span></section>
+  <div class="table-wrap compare-table-wrap">
+    <table class="compare-table"><thead><tr><th>Run</th><th>Modello</th><th>Unità</th><th>Validazione</th><th>Condizione</th><th>Famiglie / misure</th><th>Spazio</th><th>Feature</th><th>{{ metric_label }}</th><th>IC 95%</th><th>Fonte</th></tr></thead>
+      <tbody>{% for row in rows %}<tr>
+        <td><a class="run-id-link" href="{{ url_for('run_detail', run_id=row.run_id) }}">{{ row.run_id }}</a></td><td><span class="model-tag">{{ row.model }}</span></td><td>{{ row.unit }}</td><td>{{ row.strategy }}</td><td>{{ row.conditions|join(', ') if row.conditions else '—' }}</td><td>{{ row.families|join(', ') }}<small class="cell-sub">{{ row.measures|join(', ') }}</small></td><td>{{ row.spatial|join(', ') if row.spatial else '—' }}</td><td>{{ row.n_features }}</td><td class="key">{{ row.value|metric }}</td><td>{% if row.ci_lower is not none %}{{ row.ci_lower|metric }}–{{ row.ci_upper|metric }}{% else %}—{% endif %}</td><td>{{ row.metric_source }}</td>
+      </tr>{% else %}<tr><td colspan="11" class="empty-cell">Nessun dato metrico disponibile.</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  <p class="muted comparison-note">Gli intervalli bootstrap sono calcolati sui soggetti OOF, non sulle epoche. Le righe “Media fold” sono un ripiego per i run legacy e non hanno intervallo mostrato qui. Confronti esplorativi multipli vanno interpretati con cautela.</p>
+</main>
+{% endblock %}

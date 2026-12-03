@@ -901,6 +901,11 @@ La procedura guidata salva una configurazione YAML riutilizzabile sotto `configs
 python -m eeg_ms.pipeline --config configs/experiments/NOME.yaml
 ```
 
+## Per scegliere le opzioni dalla console, avvia la procedura guidata:
+```bash
+python -m eeg_ms.pipeline --wizard
+```
+
 Senza `--wizard` o `--config` viene caricata `configs/experiments/default.yaml`. Le configurazioni sono normali file YAML modificabili, quindi permettono anche di selezionare nomi specifici di canale/ROI o usare `all` per tutte le opzioni disponibili nei dati.
 
 Le opzioni comprendono:

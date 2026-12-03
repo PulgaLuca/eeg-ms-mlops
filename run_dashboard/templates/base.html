@@ -13,6 +13,10 @@
         <span class="brand-mark">EEG</span>
         <span><strong>Run Dashboard</strong><small>MS classification lab</small></span>
       </a>
+      <nav class="topnav" aria-label="Navigazione dashboard">
+        <a href="{{ url_for('index') }}" class="{{ 'active' if request.endpoint == 'index' else '' }}">Run</a>
+        <a href="{{ url_for('comparison') }}" class="{{ 'active' if request.endpoint == 'comparison' else '' }}">Confronto esperimenti</a>
+      </nav>
       <span class="scope">Read-only experiment monitor</span>
     </header>
     {% block content %}{% endblock %}

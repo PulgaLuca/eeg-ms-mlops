@@ -1,0 +1,18 @@
+name: targeted_04_subject_median_ce_relative_roi_stratified
+features:
+  aggregation_unit: subject
+  statistics: [median]
+  feature_families: [psd]
+  measures: [relative_power]
+  bands: [delta, theta, alpha, beta, gamma]
+  spatial_levels: [roi]
+  locations: []
+  condition_views: [CE]
+validation:
+  strategy: stratified
+  n_splits: 4
+  n_repeats: 5
+  inner_n_splits: null
+  primary_metric: null
+  random_seed: 42
+models: [logistic_elastic_net, knn, random_forest]

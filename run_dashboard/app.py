@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
-from flask import Flask, abort, render_template, send_file
+from flask import Flask, abort, render_template, request, send_file
 
 
 APP_DIR = Path(__file__).resolve().parent
@@ -78,6 +78,89 @@ def model_rows(run_dir: Path) -> list[dict[str, Any]]:
         return []
 
 
+COMPARISON_METRICS = {
+    "balanced_accuracy": "Balanced accuracy",
+    "roc_auc": "ROC-AUC",
+    "sensitivity": "Sensibilità",
+    "specificity": "Specificità",
+    "average_precision": "Average precision",
+    "f1": "F1",
+    "brier_score": "Brier score",
+}
+
+
+def comparison_rows(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Load subject-level OOF metrics and bootstrap intervals for each run."""
+    rows: list[dict[str, Any]] = []
+    for run in runs:
+        run_dir = run["path"]
+        metrics_path = run_dir / "results" / "evaluation" / "tables" / "aggregated_oof_metrics.csv"
+        intervals_path = run_dir / "results" / "evaluation" / "tables" / "bootstrap_confidence_intervals.csv"
+        metric_source = "OOF soggetto"
+        try:
+            if metrics_path.exists():
+                metrics = pd.read_csv(metrics_path)
+            else:
+                fallback = run_dir / "results" / "fold_metrics.csv"
+                if not fallback.exists():
+                    fallback = run_dir / "results" / "metrics" / "nested_cv_fold_metrics.csv"
+                if not fallback.exists():
+                    continue
+                fold_metrics = pd.read_csv(fallback)
+                metric_columns = [name for name in COMPARISON_METRICS if name in fold_metrics]
+                if "model" not in fold_metrics or not metric_columns:
+                    continue
+                metrics = fold_metrics.groupby("model", as_index=False)[metric_columns].mean()
+                metric_source = "Media fold"
+            intervals = pd.read_csv(intervals_path) if intervals_path.exists() else pd.DataFrame()
+        except (OSError, ValueError, pd.errors.ParserError):
+            continue
+
+        configuration = run["metadata"].get("configuration", {})
+        feature_config = configuration.get("features", {})
+        validation = configuration.get("validation", {})
+        for model in metrics.to_dict(orient="records"):
+            model_name = str(model.get("model", ""))
+            if not intervals.empty and {"model", "metric"}.issubset(intervals.columns):
+                model_intervals = intervals.loc[intervals["model"].astype(str) == model_name]
+            else:
+                model_intervals = pd.DataFrame()
+            for metric, label in COMPARISON_METRICS.items():
+                value = model.get(metric)
+                if value is None or pd.isna(value):
+                    continue
+                interval = model_intervals.loc[model_intervals["metric"] == metric] if not model_intervals.empty else pd.DataFrame()
+                ci_lower = float(interval.iloc[0]["ci_lower"]) if not interval.empty and pd.notna(interval.iloc[0].get("ci_lower")) else None
+                ci_upper = float(interval.iloc[0]["ci_upper"]) if not interval.empty and pd.notna(interval.iloc[0].get("ci_upper")) else None
+                rows.append({
+                    "run_id": run["run_id"],
+                    "status": run["status"],
+                    "started_at": run["started_at"],
+                    "model": model_name,
+                    "metric": metric,
+                    "metric_label": label,
+                    "value": float(value),
+                    "ci_lower": ci_lower,
+                    "ci_upper": ci_upper,
+                    "metric_source": metric_source,
+                    "n_subjects": model.get("n_subjects", run["n_subjects"]),
+                    "n_features": run["n_features"],
+                    "unit": feature_config.get("aggregation_unit", "—"),
+                    "strategy": validation.get("strategy", "legacy"),
+                    **run["filter_values"],
+                })
+    return rows
+
+
+def filter_options(rows: list[dict[str, Any]], key: str) -> list[str]:
+    values: set[str] = set()
+    for row in rows:
+        raw = row[key]
+        candidates = raw if isinstance(raw, (list, tuple, set)) else [raw]
+        values.update(str(value) for value in candidates if value and value != "—")
+    return sorted(values)
+
+
 def run_images(run_dir: Path, folder: str) -> list[dict[str, str]]:
     """List PNG figures from the run-local quality or evaluation output."""
     candidates = {
@@ -137,9 +220,17 @@ def run_record(run_dir: Path) -> dict[str, Any]:
         "n_subjects": subjects.get("n_subjects", "-"),
         "n_ms": subjects.get("group_counts", {}).get("ms", "-"),
         "n_hc": subjects.get("group_counts", {}).get("hc", "-"),
+        "n_features": metadata.get("feature_matrix", {}).get("n_features", "—"),
         "metadata": metadata,
         "models": model_rows(run_dir),
         "spatial_levels": spatial_levels,
+        "filter_values": {
+            "conditions": feature_config.get("condition_views", []),
+            "families": resolved_features.get("feature_families", feature_config.get("feature_families", [])),
+            "measures": resolved_features.get("measures", feature_config.get("measures", [])),
+            "spatial": spatial_levels,
+            "statistics": feature_config.get("statistics", []),
+        },
         "preview": preview,
         "quality_images": run_images(run_dir, "quality"),
         "evaluation_images": run_images(run_dir, "evaluation"),
@@ -183,6 +274,55 @@ def index():
         failed=failed,
         total=len(runs),
         project_root=PROJECT_ROOT.name,
+    )
+
+
+@app.route("/comparison")
+def comparison():
+    runs = all_runs()
+    all_rows = comparison_rows(runs)
+    metric = request.args.get("metric", "balanced_accuracy")
+    if metric not in COMPARISON_METRICS:
+        metric = "balanced_accuracy"
+    selected_model = request.args.get("model", "")
+    selected_values = {
+        "unit": request.args.get("unit", ""),
+        "strategy": request.args.get("strategy", ""),
+        "conditions": request.args.get("conditions", ""),
+        "spatial": request.args.get("spatial", ""),
+        "families": request.args.get("families", ""),
+        "measures": request.args.get("measures", ""),
+        "statistics": request.args.get("statistics", ""),
+    }
+    filtered = [
+        row for row in all_rows
+        if row["metric"] == metric
+        and (not selected_model or row["model"] == selected_model)
+        and all(not selected_values[key] or selected_values[key] in row[key] for key in selected_values)
+    ]
+    filtered.sort(key=lambda row: row["value"], reverse=(metric != "brier_score"))
+    chart_rows = filtered[:40]
+    for row in chart_rows:
+        row["plot_left"] = max(0.0, min(100.0, row["value"] * 100))
+        row["ci_left"] = max(0.0, min(100.0, (row["ci_lower"] if row["ci_lower"] is not None else row["value"]) * 100))
+        ci_right = row["ci_upper"] if row["ci_upper"] is not None else row["value"]
+        row["ci_width"] = max(0.0, min(100.0, ci_right * 100) - row["ci_left"])
+
+    return render_template(
+        "comparison.html",
+        rows=filtered,
+        chart_rows=chart_rows,
+        metric=metric,
+        metric_label=COMPARISON_METRICS[metric],
+        selected_model=selected_model,
+        selected_values=selected_values,
+        models=sorted({row["model"] for row in all_rows}),
+        options={key: filter_options(all_rows, key) for key in selected_values},
+        metric_options=COMPARISON_METRICS,
+        total_runs=len(runs),
+        completed_runs=sum(run["status"] == "completed" for run in runs),
+        failed_runs=sum(run["status"] == "failed" for run in runs),
+        runs_with_metrics=len({row["run_id"] for row in all_rows}),
     )
 
 

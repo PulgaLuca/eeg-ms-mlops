@@ -30,4 +30,6 @@ La dashboard legge automaticamente:
 ../artifacts/runs/
 ```
 
+La pagina principale mostra lo storico dei run. La schermata **Confronto esperimenti** è disponibile da `/comparison` e permette di filtrare per unità, validazione, condizioni, famiglie, misure, spazio, statistica, modello e metrica. Quando disponibili, confronta le metriche OOF a livello soggetto con intervalli bootstrap; per i run legacy ripiega sulle medie fold, segnalandone la fonte.
+
 Per vedere nuovi run, eseguire la pipeline e aggiornare la pagina del browser. L'app non modifica i dati e non rilancia gli esperimenti.
