@@ -15,7 +15,8 @@
       </a>
       <nav class="topnav" aria-label="Navigazione dashboard">
         <a href="{{ url_for('index') }}" class="{{ 'active' if request.endpoint == 'index' else '' }}">Run</a>
-        <a href="{{ url_for('comparison') }}" class="{{ 'active' if request.endpoint == 'comparison' else '' }}">Confronto esperimenti</a>
+        <a href="{{ url_for('comparison') }}" class="{{ 'active' if request.endpoint == 'comparison' else '' }}">OOF aggregate</a>
+        <a href="{{ url_for('fold_comparison') }}" class="{{ 'active' if request.endpoint == 'fold_comparison' else '' }}">Medie fold outer</a>
       </nav>
       <span class="scope">Read-only experiment monitor</span>
     </header>

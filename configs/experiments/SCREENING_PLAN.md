@@ -189,3 +189,46 @@ Avvio da PowerShell nella root del repository:
 ```powershell
 .\scripts\run_screening.ps1 -ConfigPattern "hybrid_*.yaml"
 ```
+
+## Nuovo batch: rapporti OE isolati e variabilità dei rapporti CE
+
+I risultati locali dei run nested OE con `relative_power + spectral_entropy` sono vicini al baseline dummy (BA circa 0,50); i test precedenti con rapporti CE aggregati o singoli non hanno mostrato un vantaggio stabile. Il batch seguente resta quindi uno screening esplorativo a parametri fissi: isola i rapporti disponibili, evita il costo del tuning nested e verifica se condizione, livello spaziale o variabilità tra finestre cambiano il quadro. Non va interpretato come conferma diagnostica.
+
+| Configurazioni | Disegno | Ipotesi |
+|---|---|---|
+| `oe_{theta_alpha_ratio,delta_alpha_ratio,sfr}_{epoch,subject}_{roi,channel}.yaml` (12 file) | OE; un rapporto per run; combinazione completa di epoch/subject e ROI/channel; stratified 4×5, seed 42. | I rapporti theta/alpha e delta/alpha descrivono rallentamento spettrale relativo, mentre SFR è un indice derivato distinto. Isolarli consente di vedere se uno dei tre è diluito quando sono combinati. |
+| `ce_ratios_subject_std_roi.yaml`, `ce_ratios_subject_iqr_roi.yaml` | CE; tre rapporti; soggetto/ROI; deviazione standard o intervallo interquartile tra finestre; stratified 4×5, seed 42. | Valuta se la variabilità temporale intra-soggetto aggiunge informazione al livello medio già esplorato. STD è sensibile ai valori estremi; IQR è più robusto. |
+
+I 14 YAML producono 98 combinazioni run-modello e 1.960 fit outer, senza tuning interno. Usano gli stessi sette modelli già adottati nello screening. Le righe epoch vengono sempre separate per soggetto e le metriche vengono aggregate per soggetto. Le feature ratio sono già nel dataset canonico; non vengono introdotte trasformazioni o bande non disponibili. Confrontare BA insieme a sensibilità, specificità, ROC-AUC e intervalli bootstrap: il baseline osservato mostra che può emergere alta sensibilità con specificità nulla, quindi la BA da sola non basta.
+
+Avvio in PowerShell dalla root del progetto:
+
+```powershell
+.\scripts\run_screening.ps1 -ConfigPattern "oe_theta_alpha_ratio_*.yaml"
+.\scripts\run_screening.ps1 -ConfigPattern "oe_delta_alpha_ratio_*.yaml"
+.\scripts\run_screening.ps1 -ConfigPattern "oe_sfr_*.yaml"
+.\scripts\run_screening.ps1 -ConfigPattern "ce_ratios_subject_*.yaml"
+```
+
+I quattro comandi sopra coprono tutte le 14 configurazioni; avviarli in sequenza per completare il batch.
+
+## Nuovo batch: reattività CE−OE con potenza theta/beta ed entropia
+
+Il riferimento da approfondire è `run_20261202T164012_630974Z`: CE, epoch, ROI, potenza relativa + entropia spettrale broadband, con Logistic Elastic Net a BA OOF 0,729. I risultati successivi non hanno prodotto un miglioramento stabile, e i run nested OE sono risultati meno convincenti. Il nuovo batch mantiene quindi tuning fisso e prova un'ipotesi mirata, motivata dalla letteratura: rappresentare la variazione tra occhi chiusi e aperti, combinando potenza relativa theta/beta ed entropia spettrale broadband nella vista `CE_minus_OE`.
+
+La scelta di theta e beta segue studi di EEG nella SM che riportano rallentamento spettrale e differenze di potenza beta; un lavoro di classificazione usa anche potenze e rapporti spettrali [studio sui descrittori EEG per MS](https://www.sciencedirect.com/science/article/abs/pii/S0010482524008138). Un'analisi di brain states ha integrato occhi aperti/chiusi e bande nella stessa rappresentazione [studio brain-states in MS](https://www.msard-journal.com/article/S2211-0348%2826%2900017-9/fulltext), e un recente studio a riposo segnala differenze di potenza beta bassa e alta in MS [studio su oscillazioni resting-state](https://doi.org/10.1016/j.msard.2026.107111). Questi lavori non convalidano direttamente la configurazione: l'ultimo distingue beta bassa e alta, mentre qui è disponibile solo il bin aggregato 13–30 Hz; inoltre il contrasto CE−OE è una semplificazione rispetto all'analisi di brain states.
+
+| Configurazione | Unità e riepilogo | Ipotesi |
+|---|---|---|
+| `reactivity_epoch_relative_entropy_roi.yaml` | Epoche; ROI | Testa la reattività per finestra e aggrega le predizioni per soggetto, mantenendo la corrispondenza delle finestre CE/OE. |
+| `reactivity_subject_mean_relative_entropy_roi.yaml` | Soggetto; media | Confronta la rappresentazione media diretta per soggetto con il run epoch. |
+| `reactivity_subject_median_relative_entropy_roi.yaml` | Soggetto; mediana | Riduce la sensibilità a finestre estreme o artefattuali. |
+| `reactivity_subject_mean_std_relative_entropy_roi.yaml` | Soggetto; media e deviazione standard | Aggiunge la stabilità della reattività tra finestre, che può distinguere un cambiamento consistente da una risposta intermittente. |
+
+Tutti i run usano 4 fold × 5 ripetizioni, seed 42, gli stessi sette modelli e split raggruppati per soggetto. Il filtro conserva potenza relativa theta e beta e l'entropia broadband; la feature di contrasto è calcolata come CE−OE. Sono 4 configurazioni, 28 combinazioni run-modello e 560 fit outer senza tuning. Confrontare le metriche OOF per soggetto, inclusi balanced accuracy, ROC-AUC, sensibilità, specificità e intervalli bootstrap. La BA 0,729 del riferimento è una stima esplorativa selezionata dopo screening: questo batch non costituisce una conferma indipendente.
+
+Avvio in PowerShell dalla root del progetto:
+
+```powershell
+.\scripts\run_screening.ps1 -ConfigPattern "reactivity_*_relative_entropy_roi.yaml"
+```
